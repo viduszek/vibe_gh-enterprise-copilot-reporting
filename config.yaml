@@ -1,0 +1,242 @@
+# GitHub Enterprise Copilot Governance Tool - Configuration
+# ============================================================
+# Copy this file to config.yaml and fill in your values.
+# All secrets (tokens, keys) must be in environment variables — never hardcode them here.
+
+# ---------------------------------------------------------------------------
+# Enterprise Accounts
+# ---------------------------------------------------------------------------
+# List every GitHub Enterprise account to report on.
+# Each entry requires at minimum a "slug" (the enterprise URL slug, e.g. "acme-corp"
+# from https://github.com/enterprises/acme-corp).
+#
+# Auth can be shared (global defaults below) or overridden per enterprise.
+#
+# Example — single enterprise, global PAT:
+#
+#   enterprises:
+#     - slug: "acme-corp"
+#
+# Example — two enterprises, each with its own PAT in a distinct env var:
+#
+#   enterprises:
+#     - slug: "acme-corp"
+#       auth_type: pat
+#       pat:
+#         env_var: PAT_ACME          # export PAT_ACME=ghp_xxx
+#
+#     - slug: "subsidiary-inc"
+#       auth_type: pat
+#       pat:
+#         env_var: PAT_SUBSIDIARY    # export PAT_SUBSIDIARY=ghp_yyy
+#
+# Example — one enterprise via PAT, another via GitHub App:
+#
+#   enterprises:
+#     - slug: "acme-corp"
+#       auth_type: pat
+#       pat:
+#         env_var: PAT_ACME
+#
+#     - slug: "acme-internal"
+#       auth_type: github-app
+#       github_app:
+#         app_id_env: APP_ID_INTERNAL
+#         private_key_env: APP_KEY_INTERNAL
+#         installation_id_env: APP_INSTALL_INTERNAL
+
+enterprises:
+  - slug: "my-enterprise"
+
+# ---------------------------------------------------------------------------
+# Authentication — global defaults
+# ---------------------------------------------------------------------------
+# Used for any enterprise that does not override auth_type.
+# Options: "pat"  or  "github-app"
+auth_type: pat
+
+# Personal Access Token (classic PAT required for SCIM email lookup).
+# Required scopes:
+#   manage_billing:copilot   — read Copilot seats & billing
+#   read:enterprise          — read enterprise data
+#   scim:enterprise          — SCIM email lookup for EMU (classic PAT only)
+pat:
+  env_var: GH_ENTERPRISE_PAT      # export GH_ENTERPRISE_PAT=ghp_...
+
+# GitHub App — alternative to PAT (no SCIM email support; use --no-scim).
+# Required App permissions:
+#   Enterprise > Copilot Business management: Read
+#   Enterprise > Billing (or GitHub Copilot for Business): Read
+# The full PEM private key goes into the env var with literal newlines preserved.
+github_app:
+  app_id_env: GH_APP_ID                    # export GH_APP_ID=123456
+  private_key_env: GH_APP_PRIVATE_KEY      # export GH_APP_PRIVATE_KEY="-----BEGIN RSA..."
+  installation_id_env: GH_APP_INSTALLATION_ID  # export GH_APP_INSTALLATION_ID=78901234
+
+# ---------------------------------------------------------------------------
+# AI Credits (AIC) Settings
+# ---------------------------------------------------------------------------
+aic:
+  # Conversion rate: 1 AIC = $0.01 USD (GitHub fixed rate)
+  credit_value: 0.01
+
+  # Included AIC credits per license type per month.
+  # These come with the license at no extra charge.
+  # Adjust if GitHub changes the included amounts.
+  included_credits:
+    business: 3000     # Copilot Business  = 3,000 AIC = $30 included/user/mo
+    enterprise: 7000   # Copilot Enterprise = 7,000 AIC = $70 included/user/mo
+
+  # License cost in USD per user per month
+  license_cost:
+    business: 19.00
+    enterprise: 39.00
+
+  # Universal AIC budget in USD applied to all users without a personal override.
+  # This is the TOTAL budget (inclusive of included quota).
+  # Example: universal_budget_usd: 50.00 means a Business user (included=$30)
+  #          can be charged at most $20 net above their included quota.
+  # Set to null to impose no cap (net charge = gross - included, unbounded).
+  universal_budget_usd: 30.00
+
+  # Maximum historical report window supported by GitHub (days).
+  # Data older than this is unavailable via the billing API (~24 months).
+  max_report_window_days: 730
+
+  # Minimum hours after midnight UTC before billing data for that day is reliable.
+  # GitHub propagates usage within 6–12 hours. The workflow runs at 10:00 UTC by default.
+  billing_data_delay_hours: 8
+
+# ---------------------------------------------------------------------------
+# Output Configuration
+# ---------------------------------------------------------------------------
+output:
+  # Default output format when --output flag is not passed on the CLI.
+  # Options: "csv" or "xlsx"
+  default_format: csv
+
+  # Directory where report files are written (relative to where you run main.py).
+  # The directory is created automatically if it does not exist.
+  report_output_dir: reports
+
+  # Report filename template (extension is added automatically from default_format / --output).
+  # Available placeholders:
+  #   {date}       — report date (end of the requested range), e.g. 2025-06-16
+  #   {run_date}   — the date main.py was actually executed (today), e.g. 2025-06-17
+  #   {year}       — 4-digit year of the report date, e.g. 2025
+  #   {month}      — 2-digit month of the report date, e.g. 06
+  #   {day}        — 2-digit day of the report date, e.g. 16
+  #   {enterprise} — enterprise slug (or "multi" when more than one is processed together)
+  #
+  # Examples:
+  #   "copilot_report_{date}"                   → reports/copilot_report_2025-06-16.csv
+  #   "copilot_{enterprise}_{year}-{month}"     → reports/copilot_acme-corp_2025-06.csv
+  #   "{enterprise}/copilot_{date}"             → reports/acme-corp/copilot_2025-06-16.csv
+  #   "copilot_{year}{month}{day}_run{run_date}" → reports/copilot_20250616_run2025-06-17.csv
+  report_name_template: "copilot_report_{date}"
+
+  # Column order in the report. Remove or reorder lines to customise.
+  # Internal field names — do not rename these keys; rename the display label in "headers" instead.
+  column_order:
+    - enterprise
+    - username
+    - email
+    - license_type
+    - license_cost_usd
+    - included_aic
+    - last_activity_at
+    - last_activity_days
+    - created_at
+    - created_days
+    - aic_budget_usd
+    - aic_gross_charge_usd
+    - aic_net_charge_usd
+
+  # Display names for each column header in the CSV / XLSX.
+  # Change the values here to rename columns without touching any code.
+  headers:
+    enterprise: "Enterprise"
+    username: "GitHub Username"
+    email: "Email Address"
+    license_type: "License Type"
+    license_cost_usd: "License Cost (USD/mo)"
+    included_aic: "Included AIC"
+    last_activity_at: "Last Activity Date"
+    last_activity_days: "Last Activity (days ago)"
+    created_at: "Seat Created Date"
+    created_days: "Seat Age (days)"
+    aic_budget_usd: "AIC Budget (USD)"
+    aic_gross_charge_usd: "AIC Gross Charge (USD)"
+    aic_net_charge_usd: "AIC Net Charge (USD)"
+
+  # Filename template for full-month cumulative reports (--full_month mode).
+  # Same placeholders as report_name_template; {month} is zero-padded (06, 11…).
+  # This template is also used for the automatic monthly report generated on
+  # the 1st of each month via the workflow.
+  monthly_report_name_template: "copilot_monthly_{year}-{month}"
+
+  # strftime format for date columns (last_activity_at, created_at).
+  date_format: "%d-%m-%Y"   # e.g. 31-12-2023
+
+# ---------------------------------------------------------------------------
+# Report Delivery
+# ---------------------------------------------------------------------------
+# Controls where reports are sent after generation.
+# The workflow artifact upload always runs regardless of these settings.
+# Enable one or both options below to additionally persist reports elsewhere.
+#
+# IMPORTANT — secrets stay in GitHub Secrets, never here:
+#   Git archive  → uses GITHUB_TOKEN (contents: write) or REPO_WRITE_PAT secret
+#   SharePoint   → uses AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET secrets
+#
+delivery:
+
+  # --- Option A: Commit reports to a branch in this repository ---
+  git_archive:
+    # Set to true to commit every generated report to the archive branch.
+    enabled: false
+
+    # Branch to commit reports to. Create it once before enabling:
+    #   git checkout --orphan reports-archive
+    #   git rm -rf . && git commit --allow-empty -m "init"
+    #   git push origin reports-archive
+    branch: reports-archive
+
+    # Folder path within the branch where reports are placed.
+    # Leave blank ("") to preserve the reports/ directory at the branch root.
+    # Examples:
+    #   ""                         → <branch root>/reports/copilot_report_2025-06-16.csv
+    #   "data"                     → <branch root>/data/copilot_report_2025-06-16.csv
+    #   "finance/copilot/daily"    → <branch root>/finance/copilot/daily/copilot_report_2025-06-16.csv
+    # Subdirectories are created automatically. The reports/ wrapper is stripped when
+    # a folder_path is set, so files land directly inside folder_path.
+    folder_path: ""
+
+    # Commit message template.
+    # Placeholders: {date} (report date), {run_date} (today), {mode} (yesterday/full_month/…)
+    commit_message_template: "chore: Copilot report {date} [{mode}]"
+
+  # --- Option B: Upload reports to SharePoint via Microsoft Graph API ---
+  sharepoint:
+    # Set to true to upload every generated report to SharePoint.
+    enabled: false
+
+    # SharePoint site ID. Find it with:
+    #   GET https://graph.microsoft.com/v1.0/sites/<hostname>:/sites/<site-name>
+    # Example: "contoso.sharepoint.com,abc123-...,def456-..."
+    # This is an identifier, not a secret — safe to commit here.
+    site_id: ""
+
+    # Document library drive ID. Find it with:
+    #   GET https://graph.microsoft.com/v1.0/sites/{site_id}/drives
+    # Use the "id" of the library named "Documents" (or your target library).
+    drive_id: ""
+
+    # Target folder path within the document library (no leading slash).
+    # The folder must exist in SharePoint before the first upload.
+    # Examples: "Copilot Reports"   or   "Finance/Copilot/Daily"
+    folder_path: "Copilot Reports"
+
+    # Separate folder for monthly cumulative reports.
+    # Leave blank to use the same folder_path as daily reports.
+    monthly_folder_path: "Copilot Reports/Monthly"
